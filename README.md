@@ -35,3 +35,16 @@ c7c.webhook.update(pk, data=webhook_data)
 # Remove webhook
 c7c.webhook.delete(pk)
 ```
+
+## Retries and timeouts
+
+Requests time out after 5 seconds connecting / 30 seconds reading. Connection
+failures are retried for all methods; 429 and 5xx responses are retried only for
+GET and DELETE so creates and updates are never applied twice. Override with
+`Cin7Core(..., timeout=(connect, read), retry=urllib3.util.retry.Retry(...))`.
+
+## Running tests
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests
+```
