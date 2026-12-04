@@ -1,4 +1,5 @@
 import os
+import re
 
 from requests import Session
 from requests.adapters import HTTPAdapter
@@ -11,10 +12,26 @@ from .endpoints import Sale, Webhook
 # (connect, read) seconds
 DEFAULT_TIMEOUT = (5, 30)
 
+class Cin7Retry(Retry):
+    """
+    Cin7 Core sends a non-standard ``Retry-After: 49 Seconds`` header with its
+    429 responses, which urllib3 rejects with InvalidHeader. Accept a number
+    followed by a unit word and defer everything else to urllib3.
+    """
+
+    _SECONDS_RE = re.compile(r"^\s*([0-9]+)\s*(?:s|secs?|seconds?)?\s*$", re.IGNORECASE)
+
+    def parse_retry_after(self, retry_after):
+        match = self._SECONDS_RE.match(retry_after)
+        if match:
+            retry_after = match.group(1)
+        return super().parse_retry_after(retry_after)
+
+
 # Connection failures are retried for every method since the request never
 # reached the server. Rate limiting (429) and transient server errors are only
 # retried for idempotent methods so a POST/PUT is never applied twice.
-DEFAULT_RETRY = Retry(
+DEFAULT_RETRY = Cin7Retry(
     total=4,
     connect=4,
     read=2,

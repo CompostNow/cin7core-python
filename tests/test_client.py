@@ -6,6 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
+from urllib3.exceptions import InvalidHeader
 
 from cin7core import Cin7Core, errors
 from cin7core.client import DEFAULT_RETRY
@@ -38,7 +39,7 @@ class FakeCin7Handler(BaseHTTPRequestHandler):
         body = json.dumps({"ok": True}).encode()
         self.send_response(status)
         if status == 429:
-            self.send_header("Retry-After", "0")
+            self.send_header("Retry-After", self.server.retry_after)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -65,6 +66,7 @@ class ClientTestCase(unittest.TestCase):
         self.server.plan = {}
         self.server.hits = {}
         self.server.requests = []
+        self.server.retry_after = "0"
         self.client = self.make_client(self.server.server_port)
 
     @staticmethod
@@ -113,6 +115,20 @@ class RetryTests(ClientTestCase):
         self.server.plan["order"] = [429, 200]
         self.assertEqual(self.client.sale.order.get("abc"), {"ok": True})
         self.assertEqual(self.hits("order"), 2)
+
+    def test_get_retries_rate_limit_with_cin7_retry_after(self):
+        # Cin7 Core sends "Retry-After: <n> Seconds" rather than a bare number
+        self.server.retry_after = "0 Seconds"
+        self.server.plan["order"] = [429, 200]
+        self.assertEqual(self.client.sale.order.get("abc"), {"ok": True})
+        self.assertEqual(self.hits("order"), 2)
+
+    def test_parse_retry_after_formats(self):
+        self.assertEqual(DEFAULT_RETRY.parse_retry_after("49 Seconds"), 49)
+        self.assertEqual(DEFAULT_RETRY.parse_retry_after("1 second"), 1)
+        self.assertEqual(DEFAULT_RETRY.parse_retry_after(" 7 "), 7)
+        with self.assertRaises(InvalidHeader):
+            DEFAULT_RETRY.parse_retry_after("soon")
 
     def test_get_gives_up_with_endpoint_error(self):
         self.server.plan["saleList"] = [500]
